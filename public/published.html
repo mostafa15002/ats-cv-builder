@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>السير الذاتية المنشورة</title>
+<style>
+  :root{--ink:#17202b;--muted:#5b6b7c;--line:#dbe3ec;--panel:#fff;--bg:#f3f6fa;--teal:#0e7c86;--accent:#0b4f8a;--danger:#b3261e;--radius:14px}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+  header{background:var(--panel);border-bottom:1px solid var(--line);padding:14px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  header h1{font-size:1.15rem;margin:0}
+  header .spacer{margin-inline-start:auto}
+  main{max-width:1000px;margin:0 auto;padding:16px}
+  .btn{border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:10px;padding:9px 14px;font-size:.95rem;cursor:pointer;text-decoration:none;display:inline-block}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.teal{background:var(--teal);border-color:var(--teal);color:#fff}
+  .btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+  .btn:disabled{opacity:.55;cursor:wait}
+  .search-row{display:flex;gap:8px;margin-bottom:14px}
+  .search-row input{flex:1;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font-size:1rem;background:var(--panel)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+  .card h3{margin:0 0 4px;font-size:1.05rem}
+  .card p{margin:2px 0;color:var(--muted);font-size:.92rem}
+  .badge{display:inline-block;background:#e3f4ec;color:#146c43;border-radius:999px;padding:2px 10px;font-size:.8rem;margin-top:6px}
+  .empty,.status{color:var(--muted);text-align:center;padding:28px 10px}
+  .status.err{color:var(--danger)}
+  dialog{border:1px solid var(--line);border-radius:var(--radius);padding:20px;max-width:420px;width:calc(100% - 32px)}
+  dialog::backdrop{background:rgba(10,20,35,.45)}
+  dialog h3{margin:0 0 8px}
+  dialog input[type=password]{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font-size:1rem;margin:8px 0}
+  dialog .row{display:flex;gap:8px;justify-content:flex-start;margin-top:12px;flex-wrap:wrap}
+  .hint{color:var(--muted);font-size:.9rem;line-height:1.6}
+  #view{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:26px;margin-top:14px}
+  #view[hidden]{display:none}
+  #view h2{margin:0;font-size:1.6rem}
+  #view .title{color:var(--accent);font-weight:600;margin:4px 0}
+  #view .contact{color:var(--muted);font-size:.92rem;line-height:1.7;word-break:break-word}
+  #view h4{margin:20px 0 6px;font-size:1rem;border-bottom:2px solid var(--line);padding-bottom:4px}
+  #view p,#view li{line-height:1.7;font-size:.96rem}
+  #view ul{margin:4px 0;padding-inline-start:20px}
+  .item-head{font-weight:600}
+  .item-sub{color:var(--muted);font-size:.9rem}
+  .view-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px}
+  @media print{header,.search-row,.grid,.view-actions,.no-print{display:none!important}body{background:#fff}#view{border:none;margin:0}}
+</style>
+</head>
+<body>
+<header>
+  <h1>السير الذاتية المنشورة</h1>
+  <span class="spacer"></span>
+  <a class="btn teal" href="/">اعمل سيرتك وانشرها</a>
+</header>
+<main>
+  <div class="search-row no-print">
+    <input id="q" type="search" placeholder="ابحث بالاسم أو المسمى أو المهارة…" aria-label="بحث في السير المنشورة">
+    <button class="btn primary" id="btn-search" type="button">بحث</button>
+  </div>
+  <div id="status" class="status" role="status">جاري التحميل…</div>
+  <div id="grid" class="grid"></div>
+  <section id="view" hidden aria-label="عرض السيرة"></section>
+</main>
+
+<dialog id="pw-dialog">
+  <h3 id="pw-title">كلمة مرور صاحب السيرة</h3>
+  <p class="hint" id="pw-hint"></p>
+  <input id="pw-input" type="password" autocomplete="current-password" placeholder="كلمة المرور" aria-label="كلمة المرور">
+  <p class="hint" id="pw-error" style="color:var(--danger)"></p>
+  <div class="row">
+    <button class="btn primary" id="pw-ok" type="button">تأكيد</button>
+    <button class="btn" id="pw-cancel" type="button">إلغاء</button>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+var $ = function(s){ return document.querySelector(s); };
+function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,function(c){
+  return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]; }); }
+function lines(s){ return String(s||"").split(/\n/).map(function(x){return x.trim();}).filter(Boolean); }
+var currentId = null, currentData = null;
+
+function setStatus(msg, isErr){
+  var st = $("#status");
+  st.textContent = msg || "";
+  st.className = "status" + (isErr ? " err" : "");
+  st.style.display = msg ? "" : "none";
+}
+
+function loadList(){
+  var q = $("#q").value.trim();
+  setStatus("جاري التحميل…");
+  fetch("/api/cvs" + (q ? "?q=" + encodeURIComponent(q) : ""))
+    .then(function(r){ return r.json(); })
+    .then(function(data){
+      var grid = $("#grid"); grid.innerHTML = "";
+      if(!data.cvs || !data.cvs.length){
+        setStatus(q ? "مفيش سير مطابقة لبحثك." : "لسه مفيش سير منشورة. كن أول واحد ينشر سيرته!");
+        return;
+      }
+      setStatus("");
+      data.cvs.forEach(function(item){
+        var card = document.createElement("div"); card.className = "card";
+        card.innerHTML = "<h3>" + esc(item.name) + "</h3>" +
+          (item.title ? "<p>" + esc(item.title) + "</p>" : "") +
+          (item.location ? "<p>" + esc(item.location) + "</p>" : "") +
+          (item.available ? '<span class="badge">متاح للعمل</span>' : "") +
+          '<div style="margin-top:12px"><button class="btn primary" type="button">عرض السيرة</button></div>';
+        card.querySelector("button").addEventListener("click", function(){ openCv(item.id); });
+        grid.appendChild(card);
+      });
+    })
+    .catch(function(){ setStatus("حصل خطأ في التحميل. حاول تاني.", true); });
+}
+
+function sectionHtml(title, inner){ return inner ? "<h4>" + esc(title) + "</h4>" + inner : ""; }
+function bulletsHtml(text){
+  var ls = lines(text);
+  return ls.length ? "<ul>" + ls.map(function(l){ return "<li>" + esc(l) + "</li>"; }).join("") + "</ul>" : "";
+}
+function dateRange(e){
+  var a = e.start || "", b = e.current ? "حتى الآن" : (e.end || "");
+  return [a,b].filter(Boolean).join(" – ");
+}
+
+function renderCv(data){
+  var cv = data.cv, p = cv.personal || {}, o = data.options || {};
+  var contact = [p.location, p.phone, p.email, p.linkedin, p.website, p.extraLink]
+    .map(function(x){ return (x||"").trim(); }).filter(Boolean);
+  var html = "<h2>" + esc(p.name) + "</h2>";
+  if(p.title) html += '<div class="title">' + esc(p.title) + "</div>";
+  if(o.available) html += '<span class="badge">متاح للعمل</span>';
+  if(contact.length) html += '<div class="contact">' + contact.map(esc).join(" · ") + "</div>";
+  if(cv.summary) html += sectionHtml("نبذة", "<p>" + esc(cv.summary) + "</p>");
+  var exp = (cv.experience||[]).filter(function(e){ return e.title || e.company; }).map(function(e){
+    return '<div><span class="item-head">' + esc(e.title) + "</span>" +
+      (e.company ? " — " + esc(e.company) : "") +
+      '<div class="item-sub">' + esc([e.location, dateRange(e)].filter(Boolean).join(" · ")) + "</div>" +
+      bulletsHtml(e.bullets) + "</div>";
+  }).join("");
+  html += sectionHtml("الخبرة العملية", exp);
+  var skills = (cv.skills||[]).filter(function(s){ return s.items; }).map(function(s){
+    return "<p>" + (s.label ? '<span class="item-head">' + esc(s.label) + ":</span> " : "") + esc(s.items) + "</p>";
+  }).join("");
+  html += sectionHtml("المهارات", skills);
+  var edu = (cv.education||[]).filter(function(e){ return e.degree || e.school; }).map(function(e){
+    return '<div><span class="item-head">' + esc(e.degree) + "</span>" +
+      (e.school ? " — " + esc(e.school) : "") +
+      '<div class="item-sub">' + esc([e.location, e.year].filter(Boolean).join(" · ")) + "</div>" +
+      (e.details ? "<p>" + esc(e.details) + "</p>" : "") + "</div>";
+  }).join("");
+  html += sectionHtml("التعليم", edu);
+  var proj = (cv.projects||[]).filter(function(e){ return e.name; }).map(function(e){
+    return '<div><span class="item-head">' + esc(e.name) + "</span>" +
+      '<div class="item-sub">' + esc([e.tech, e.link].filter(Boolean).join(" · ")) + "</div>" +
+      bulletsHtml(e.bullets) + "</div>";
+  }).join("");
+  html += sectionHtml("المشاريع", proj);
+  var certs = (cv.certifications||[]).filter(function(e){ return e.name; }).map(function(e){
+    return "<p>" + esc(e.name) + '<span class="item-sub"> ' +
+      esc([e.issuer, e.year].filter(Boolean).join(" · ")) + "</span></p>";
+  }).join("");
+  html += sectionHtml("الشهادات", certs);
+  var langs = (cv.languages||[]).filter(function(e){ return e.name; }).map(function(e){
+    return esc(e.name) + (e.level ? " (" + esc(e.level) + ")" : "");
+  }).join(" · ");
+  html += sectionHtml("اللغات", langs ? "<p>" + langs + "</p>" : "");
+  (cv.custom||[]).forEach(function(c){
+    if(c.title || c.body) html += sectionHtml(c.title || "قسم إضافي", bulletsHtml(c.body) || ("<p>" + esc(c.body||"") + "</p>"));
+  });
+  html += '<div class="view-actions">' +
+    (o.downloads !== false
+      ? '<button class="btn" type="button" id="btn-print">تنزيل / طباعة PDF</button>' +
+        '<button class="btn" type="button" id="btn-txt">تنزيل نصي</button>'
+      : "") +
+    '<button class="btn teal" type="button" id="btn-edit">تعديل سيرتي</button>' +
+    '<button class="btn danger" type="button" id="btn-delete">حذف سيرتي</button>' +
+    '<button class="btn" type="button" id="btn-close">إغلاق</button></div>' +
+    '<p class="hint no-print">التعديل والحذف لصاحب السيرة بس، بكلمة المرور اللي اختارها وقت النشر.</p>';
+  var view = $("#view");
+  view.innerHTML = html;
+  view.hidden = false;
+  view.scrollIntoView({behavior:"smooth", block:"start"});
+  var bp = $("#btn-print"); if(bp) bp.addEventListener("click", function(){ window.print(); });
+  var bt = $("#btn-txt"); if(bt) bt.addEventListener("click", downloadTxt);
+  $("#btn-close").addEventListener("click", function(){ view.hidden = true; currentId = null; history.replaceState(null,"","/published.html"); });
+  $("#btn-edit").addEventListener("click", function(){ askPassword("edit"); });
+  $("#btn-delete").addEventListener("click", function(){ askPassword("delete"); });
+}
+
+function downloadTxt(){
+  if(!currentData) return;
+  var cv = currentData.cv, p = cv.personal || {};
+  var out = [p.name, p.title,
+    [p.location,p.phone,p.email,p.linkedin,p.website,p.extraLink].filter(Boolean).join(" | "), ""];
+  if(cv.summary) out.push("SUMMARY", cv.summary, "");
+  (cv.experience||[]).forEach(function(e){
+    out.push([e.title,e.company].filter(Boolean).join(" - "), dateRange(e));
+    lines(e.bullets).forEach(function(b){ out.push("- " + b); });
+    out.push("");
+  });
+  (cv.skills||[]).forEach(function(s){ out.push((s.label?s.label+": ":"") + (s.items||"")); });
+  var blob = new Blob([out.join("\n")], {type:"text/plain;charset=utf-8"});
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = (p.name || "cv").replace(/\s+/g,"_") + ".txt";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
+}
+
+function openCv(id){
+  fetch("/api/cvs/" + encodeURIComponent(id))
+    .then(function(r){ if(!r.ok) throw new Error("not found"); return r.json(); })
+    .then(function(data){
+      currentId = id; currentData = data;
+      history.replaceState(null, "", "/published.html#" + id);
+      renderCv(data);
+    })
+    .catch(function(){ setStatus("السيرة دي مش موجودة أو اتحذفت.", true); });
+}
+
+/* ---- owner password dialog (edit / delete) ---- */
+var pwAction = null;
+function askPassword(action){
+  pwAction = action;
+  $("#pw-title").textContent = action === "edit" ? "تعديل سيرتي" : "حذف سيرتي";
+  $("#pw-hint").textContent = action === "edit"
+    ? "دخّل كلمة المرور اللي اخترتها وقت النشر عشان تفتح سيرتك للتعديل."
+    : "دخّل كلمة المرور اللي اخترتها وقت النشر. الحذف نهائي ومفيش رجوع فيه.";
+  $("#pw-error").textContent = "";
+  var input = $("#pw-input"); input.value = "";
+  var dlg = $("#pw-dialog");
+  if(typeof dlg.showModal === "function") dlg.showModal(); else dlg.setAttribute("open","");
+  input.focus();
+}
+function closePw(){
+  $("#pw-input").value = "";
+  var dlg = $("#pw-dialog");
+  if(typeof dlg.close === "function" && dlg.open) dlg.close(); else dlg.removeAttribute("open");
+}
+$("#pw-cancel").addEventListener("click", closePw);
+$("#pw-ok").addEventListener("click", function(){
+  var input = $("#pw-input");
+  var password = input.value;
+  input.value = ""; // clear immediately; never kept in page/storage
+  if(!password){ $("#pw-error").textContent = "دخّل كلمة المرور الأول."; return; }
+  var btn = $("#pw-ok"); btn.disabled = true;
+  var done = function(){ btn.disabled = false; };
+  if(pwAction === "edit"){
+    fetch("/api/cvs/" + encodeURIComponent(currentId) + "/verify", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({password: password})
+    }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+      .then(function(res){
+        done();
+        if(!res.ok){ $("#pw-error").textContent = res.d.error || "كلمة المرور غير صحيحة."; return; }
+        // Only the CV data goes to sessionStorage — never the password.
+        sessionStorage.setItem("atsEditCv", JSON.stringify({id: res.d.id, cv: res.d.cv, options: res.d.options}));
+        closePw();
+        location.href = "/?edit=" + encodeURIComponent(res.d.id);
+      }).catch(function(){ done(); $("#pw-error").textContent = "حصل خطأ. حاول تاني."; });
+  } else if(pwAction === "delete"){
+    if(!confirm("متأكد إنك عاوز تحذف سيرتك نهائيًا؟")){ done(); return; }
+    fetch("/api/cvs/" + encodeURIComponent(currentId), {
+      method:"DELETE", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({password: password})
+    }).then(function(r){ return r.json().then(function(d){ return {ok:r.ok, d:d}; }); })
+      .then(function(res){
+        done();
+        if(!res.ok){ $("#pw-error").textContent = res.d.error || "كلمة المرور غير صحيحة."; return; }
+        closePw();
+        $("#view").hidden = true; currentId = null; currentData = null;
+        history.replaceState(null,"","/published.html");
+        setStatus("اتحذفت سيرتك بنجاح.");
+        loadList();
+      }).catch(function(){ done(); $("#pw-error").textContent = "حصل خطأ. حاول تاني."; });
+  }
+});
+
+$("#btn-search").addEventListener("click", loadList);
+$("#q").addEventListener("keydown", function(e){ if(e.key === "Enter") loadList(); });
+loadList();
+if(location.hash.length > 1) openCv(decodeURIComponent(location.hash.slice(1)));
+</script>
+</body>
+</html>
