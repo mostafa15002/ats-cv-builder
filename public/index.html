@@ -263,7 +263,6 @@ body.publishing .wrap,body.publishing footer{display:none}
       <button class="btn ghost" id="btn-example" type="button">مثال جاهز</button>
       <button class="btn ghost" id="btn-clear" type="button">ابدأ من الصفر</button>
       <button class="btn ghost" id="btn-publish-top" type="button">نشر السيرة (اختياري)</button>
-      <a class="btn ghost" href="/published.html" style="text-decoration:none">السير المنشورة</a>
       <button class="btn" id="btn-docx-top" type="button" style="background:var(--accent);color:#3a2703">تنزيل Word ‏(.docx)</button>
     </div>
   </div>
@@ -548,19 +547,7 @@ body.publishing .wrap,body.publishing footer{display:none}
       <button class="btn light" type="button" id="btn-publish-copy">نسخ كود الصفحة</button>
       <button class="btn light" type="button" id="btn-publish-share">مشاركة ملف الصفحة</button>
     </div>
-    <div id="server-publish" style="margin-top:16px;border-top:1px solid var(--line);padding-top:14px">
-      <h3 style="margin:0 0 6px;font-size:.98rem">انشر سيرتك على الموقع نفسه</h3>
-      <p class="hint">سيرتك هتتحفظ على خادم الموقع وتظهر في صفحة «السير المنشورة» لأي حد يزور الموقع. رقم الهاتف مخفي افتراضيًا إلا لو فعّلت إظهاره من الاختيارات اللي فوق. اختار كلمة مرور خاصة بيك: بيها بس تقدر تعدّل سيرتك أو تحذفها بعد كده، ومحدش غيرك يقدر يغيّرها. <strong>خد بالك: لو نسيت كلمة المرور مش هتقدر تعدّل أو تحذف، لأنه مفيش حساب ولا استرجاع.</strong></p>
-      <label style="display:block;margin:10px 0 4px;font-size:.92rem" for="srv-password">كلمة مرور سيرتك (٨ حروف أو أرقام على الأقل)</label>
-      <input id="srv-password" type="password" autocomplete="new-password" placeholder="كلمة المرور"
-             style="width:100%;max-width:380px;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font-size:1rem">
-      <div class="ready-actions" style="margin-top:10px">
-        <button class="btn teal" type="button" id="btn-server-publish">انشر سيرتي على الموقع</button>
-        <a class="btn light" href="/published.html" style="text-decoration:none">شوف السير المنشورة</a>
-        <button class="btn light" type="button" id="btn-cancel-edit" hidden>إلغاء تعديل سيرة منشورة</button>
-      </div>
-      <div class="pub-status" id="srv-status" role="status" style="margin-top:10px"></div>
-    </div>
+    <p class="hint" style="margin-top:12px">الموقع ده نفسه مش بيحفظ سيرتك على خادم، فمفيش رابط عام بيتعمل تلقائيًا ومحدش تاني هيشوف الصفحة دي من جهازه. عشان تنشرها فعلًا برابط يفتحه أي حد، نزّل ملف صفحة النشر (.html) وارفعه على الاستضافة اللي تختارها، أو انسخ كودها والصقه هناك — وانت المتحكم في تحديثها أو حذفها.</p>
   </div>
 
   <div class="public-page" id="public-page"></div>
@@ -1961,90 +1948,6 @@ window.addEventListener("resize", function(){
 });
 
 refreshEditor();
-</script>
-
-<script>
-/* ===== Server publishing (published CVs) =====
-   Password is sent once over HTTPS to the server, cleared from the field
-   immediately, and never stored in localStorage/sessionStorage or the page. */
-(function(){
-  var editingId = null;
-  var pwInput = document.getElementById("srv-password");
-  var statusEl = document.getElementById("srv-status");
-  var publishBtn = document.getElementById("btn-server-publish");
-  var cancelBtn = document.getElementById("btn-cancel-edit");
-  function setStatus(msg, ok){
-    statusEl.textContent = msg || "";
-    statusEl.className = "pub-status" + (ok ? " on" : "");
-  }
-  function setEditing(id){
-    editingId = id;
-    publishBtn.textContent = id ? "احفظ تعديلات سيرتي المنشورة" : "انشر سيرتي على الموقع";
-    cancelBtn.hidden = !id;
-  }
-  cancelBtn.addEventListener("click", function(){
-    setEditing(null);
-    sessionStorage.removeItem("atsEditCv");
-    pwInput.value = "";
-    setStatus("اتلغى وضع التعديل. النشر الجاي هيعمل سيرة منشورة جديدة.");
-  });
-  publishBtn.addEventListener("click", function(){
-    var password = pwInput.value;
-    pwInput.value = ""; // clear immediately
-    if(!state.personal.name || !state.personal.name.trim()){
-      setStatus("اكتب اسمك في السيرة الأول قبل النشر."); return;
-    }
-    if(password.length < 8){
-      setStatus("كلمة المرور لازم تكون ٨ حروف أو أرقام على الأقل."); return;
-    }
-    publishBtn.disabled = true;
-    setStatus(editingId ? "جاري حفظ التعديلات…" : "جاري نشر سيرتك…");
-    var payload = { cv: state, options: publishOpts, password: password };
-    fetch(editingId ? "/api/cvs/" + encodeURIComponent(editingId) : "/api/cvs", {
-      method: editingId ? "PUT" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    }).then(function(r){ return r.json().then(function(d){ return { ok: r.ok, d: d }; }); })
-      .then(function(res){
-        publishBtn.disabled = false;
-        if(!res.ok){ setStatus(res.d.error || "حصل خطأ. حاول تاني."); return; }
-        if(!editingId && res.d.id) setEditing(res.d.id);
-        setStatus(editingId
-          ? "اتحفظت تعديلاتك. سيرتك موجودة في صفحة «السير المنشورة»."
-          : "اتنشرت سيرتك بنجاح! هتلاقيها في صفحة «السير المنشورة». احفظ كلمة المرور كويس، بيها بس تقدر تعدّل أو تحذف.", true);
-      })
-      .catch(function(){ publishBtn.disabled = false; setStatus("حصل خطأ في الاتصال. حاول تاني."); });
-  });
-
-  /* Edit mode: arrived from published page after password verification.
-     sessionStorage holds only the CV data, never the password. */
-  try {
-    var params = new URLSearchParams(location.search);
-    var raw = sessionStorage.getItem("atsEditCv");
-    if(params.get("edit") && raw){
-      var data = JSON.parse(raw);
-      if(data && data.id === params.get("edit") && data.cv && data.cv.personal){
-        var base = emptyState();
-        state = Object.assign(base, data.cv);
-        state.design = Object.assign(base.design, data.cv.design || {});
-        state.visible = Object.assign(base.visible, data.cv.visible || {});
-        if(!Array.isArray(state.order) || state.order.length !== 7) state.order = base.order;
-        ["experience","skills","education","projects","certifications","languages","custom"].forEach(function(k){
-          if(!Array.isArray(state[k])) state[k] = [];
-          state[k].forEach(function(item){ if(!item.id) item.id = nid(); });
-        });
-        if(data.options) publishOpts = Object.assign(publishOpts, data.options);
-        isExample = false;
-        var note = document.getElementById("example-note");
-        if(note) note.style.display = "none";
-        refreshEditor();
-        setEditing(data.id);
-        openPublish();
-        setStatus("دي سيرتك المنشورة جاهزة للتعديل. عدّل اللي تحبه، وبعدين دخّل كلمة مرورك ودوس «احفظ تعديلات سيرتي المنشورة».");
-      }
-    }
-  } catch(e) { /* ignore malformed edit data */ }
-})();
 </script>
 </body>
 </html>
